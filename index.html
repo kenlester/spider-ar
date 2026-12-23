@@ -883,33 +883,51 @@
           // 5. Update & draw each spider
           for (const spider of spiders) {
             const startled = isMouthOpen || dartBurstTimer > 0;
+            const spiderSizePx = baseSpiderSize * spider.sizeScale;
+
+            let a = landmarks[spider.fromIdx];
+            let b = landmarks[spider.toIdx];
+            let posA = landmarkToCanvas(a.x, a.y, metrics, mirrored);
+            let posB = landmarkToCanvas(b.x, b.y, metrics, mirrored);
+            let segDx = posB.x - posA.x;
+            let segDy = posB.y - posA.y;
+            let segLenPx = Math.hypot(segDx, segDy);
+
+            const crawlPxPerSec =
+              faceWidthPx * 0.14 * (spider.speed / CONFIG.BASE_CRAWL_SPEED) * speedBoost;
+
             if (spider.pauseTimer > 0 && !startled) {
               spider.pauseTimer = Math.max(0, spider.pauseTimer - dt);
             } else {
               spider.pauseTimer = 0;
-              spider.progress += spider.speed * speedBoost * dt;
+              const stepPx = crawlPxPerSec * dt;
+              spider.progress += stepPx / Math.max(12, segLenPx);
               if (spider.progress >= 1) {
                 pickNextWaypoint(spider, isMouthOpen, landmarks);
+                a = landmarks[spider.fromIdx];
+                b = landmarks[spider.toIdx];
+                posA = landmarkToCanvas(a.x, a.y, metrics, mirrored);
+                posB = landmarkToCanvas(b.x, b.y, metrics, mirrored);
+                segDx = posB.x - posA.x;
+                segDy = posB.y - posA.y;
+                segLenPx = Math.hypot(segDx, segDy);
               }
+              // Sync leg scuttling strictly to actual forward distance traveled on skin
+              spider.gaitPhase += (stepPx / Math.max(12, spiderSizePx)) * 7.5;
             }
 
             const isMoving = spider.pauseTimer === 0;
-            const a = landmarks[spider.fromIdx];
-            const b = landmarks[spider.toIdx];
+            const t = Math.min(1, spider.progress);
 
-            // Smooth ease-in-out interpolation along face contour
-            const t = spider.progress;
-            const smoothT = t * t * (3 - 2 * t);
+            let normX = a.x + (b.x - a.x) * t;
+            let normY = a.y + (b.y - a.y) * t;
 
-            let normX = a.x + (b.x - a.x) * smoothT;
-            let normY = a.y + (b.y - a.y) * smoothT;
-
-            // Subtle organic side-to-side crawl wobble perpendicular to path
+            // Very subtle organic crawl drift perpendicular to path
             if (isMoving) {
               const dxN = b.x - a.x;
               const dyN = b.y - a.y;
               const lenN = Math.hypot(dxN, dyN) || 1;
-              spider.wobblePhase += dt * 4.5 * speedBoost;
+              spider.wobblePhase += dt * 3.2 * speedBoost;
               const wobble = Math.sin(spider.wobblePhase) * spider.wobbleAmp;
               normX += (-dyN / lenN) * wobble;
               normY += (dxN / lenN) * wobble;
@@ -917,30 +935,17 @@
 
             const pos = landmarkToCanvas(normX, normY, metrics, mirrored);
 
-            // Orient spider toward direction of travel in canvas space
-            if (spider.prevX !== null) {
-              const vx = pos.x - spider.prevX;
-              const vy = pos.y - spider.prevY;
-              const dist = Math.hypot(vx, vy);
-              if (isMoving && dist > 0.25) {
-                const targetAngle = Math.atan2(vy, vx);
-                // Shortest-angle angular smoothing
-                let diff = targetAngle - spider.angle;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                spider.angle += diff * Math.min(1, dt * 10);
-              }
-              // Advance leg gait proportionally to movement (or subtle idle twitch)
-              if (isMoving) {
-                spider.gaitPhase += Math.max(dt * 6, dist * 0.45) * speedBoost;
-              } else {
-                spider.gaitPhase += dt * 1.8;
-              }
+            // Orient spider along anatomical path vector (immune to head jitter/wobble)
+            if (segLenPx > 2) {
+              const targetAngle = Math.atan2(segDy, segDx);
+              let diff = targetAngle - spider.angle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              const turnRate = isMoving ? 4.5 : 1.5;
+              spider.angle += diff * Math.min(1, dt * turnRate);
             }
-            spider.prevX = pos.x;
-            spider.prevY = pos.y;
 
-            drawSpider(ctx, spider, pos.x, pos.y, baseSpiderSize * spider.sizeScale, isMoving);
+            drawSpider(ctx, spider, pos.x, pos.y, spiderSizePx, isMoving);
           }
         } else if (!isRecording) {
           statusText.textContent = "Point camera at your face";
