@@ -1,6 +1,6 @@
 # 🕷️ Spider on Face AR
 
-A mobile-first, single-file Augmented Reality web application built with **HTML5**, **CSS3**, **vanilla JavaScript**, and **Google MediaPipe Face Landmarker** (`@mediapipe/tasks-vision`).
+A single-file Augmented Reality web application for **mobile, desktop, and laptop** browsers, built with **HTML5**, **CSS3**, **vanilla JavaScript**, and **Google MediaPipe Face Landmarker** (`@mediapipe/tasks-vision`).
 
 **Live Demo:** [https://kenlester.github.io/spider-ar/](https://kenlester.github.io/spider-ar/)
 
@@ -8,16 +8,13 @@ A mobile-first, single-file Augmented Reality web application built with **HTML5
 
 ## Features
 
-- **Mobile-First Viewport & Camera:** Uses `100dvh`/`100vw`, `playsinline`, and `facingMode: "user"` (with selfie mirroring) so it runs inline on iOS Safari and Android Chrome.
+- **Cross-Device Camera & Viewport:** Works on desktop/laptop webcams as well as mobile phones (iOS Safari and Android Chrome) using `100dvh`/`100vw`, `playsinline`, and mirrored selfie mode (`facingMode: "user"`).
 - **Zero External Assets Required:** Procedural HTML5 `<canvas>` renderer draws an 8-legged, 3-segment articulated spider with chitin shading, sensory hairs, contact shadows, and a stride-synced gait. Supports swapping in a custom transparent `.png` via `CONFIG.CUSTOM_SPIDER_SPRITE_URL` in `index.html`.
 - **Real-Time Face Mesh Tracking:** Crawls smoothly along facial landmarks (forehead, nose bridge, cheeks, lips, and chin) with directional momentum, natural pauses, and automatic face-width scaling.
 - **Expression Triggers (`outputFaceBlendshapes: true`):**
   - **Open mouth (`jawOpen`)**: Spiders speed up and scurry toward the mouth.
   - **Blink (`eyeBlinkLeft` / `eyeBlinkRight`)**: Triggers a brief startle dart.
-- **Touch Controls & Video Recording:**
-  - **Flip**: Toggle between front and rear cameras.
-  - **Spawn / Clear**: Add up to 12 spiders or clear the screen.
-  - **Record**: Captures the AR canvas via the `MediaRecorder` API (`.mp4` / `.webm`) and downloads the video directly to your device.
+- **Clean AR Mode & Touch/Click Controls:** Starts in full-screen AR mode with controls hidden by default; tap or click anywhere (or the top-right `👁️` button) to toggle **Flip**, **Spawn**, **Clear**, and **Record** (`MediaRecorder` `.mp4` / `.webm` video export).
 
 ## Running Locally
 
