@@ -269,7 +269,7 @@
 
       INITIAL_SPIDERS: 1,
       MAX_SPIDERS: 12,
-      BASE_CRAWL_SPEED: 0.42, // path segments per second
+      BASE_CRAWL_SPEED: 0.18, // path segments per second (natural slower crawl)
       JAW_OPEN_THRESHOLD: 0.42,
       BLINK_THRESHOLD: 0.55
     };
@@ -365,11 +365,12 @@
         fromIdx,
         toIdx,
         progress: Math.random() * 0.4,
-        speed: CONFIG.BASE_CRAWL_SPEED * (0.85 + Math.random() * 0.35),
-        sizeScale: 0.8 + Math.random() * 0.45,
+        speed: CONFIG.BASE_CRAWL_SPEED * (0.8 + Math.random() * 0.35),
+        sizeScale: 0.82 + Math.random() * 0.32,
         wobblePhase: Math.random() * Math.PI * 2,
-        wobbleAmp: 0.008 + Math.random() * 0.01,
+        wobbleAmp: 0.0025 + Math.random() * 0.0035,
         gaitPhase: Math.random() * Math.PI * 2,
+        pauseTimer: 0,
         angle: -Math.PI / 2,
         prevX: null,
         prevY: null
@@ -393,8 +394,11 @@
           }
         }
         spider.toIdx = best;
+        spider.pauseTimer = 0;
       } else {
         spider.toIdx = neighbors[Math.floor(Math.random() * neighbors.length)];
+        // Natural brief pause on the skin before crawling again
+        spider.pauseTimer = Math.random() < 0.55 ? 0.25 + Math.random() * 0.75 : 0;
       }
       spider.progress = 0;
     }
@@ -402,29 +406,32 @@
     // =========================================================================
     // PROCEDURAL 8-LEGGED SPIDER RENDERER
     // =========================================================================
-    function drawProceduralSpider(ctx, x, y, angle, sizePx, gaitPhase) {
+    function drawProceduralSpider(ctx, x, y, angle, sizePx, gaitPhase, isMoving) {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
 
       const s = sizePx;
 
-      // Soft drop shadow beneath the spider on the skin
+      // Soft ambient body shadow on skin
       ctx.save();
-      ctx.translate(s * 0.06, s * 0.12);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+      ctx.translate(s * 0.04, s * 0.09);
+      const shadowGrad = ctx.createRadialGradient(-s * 0.12, 0, s * 0.05, -s * 0.12, 0, s * 0.44);
+      shadowGrad.addColorStop(0, "rgba(0, 0, 0, 0.34)");
+      shadowGrad.addColorStop(0.65, "rgba(0, 0, 0, 0.14)");
+      shadowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = shadowGrad;
       ctx.beginPath();
-      ctx.ellipse(-s * 0.12, 0, s * 0.42, s * 0.28, 0, 0, Math.PI * 2);
+      ctx.ellipse(-s * 0.10, 0, s * 0.44, s * 0.28, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // 8 Articulated Legs (4 per side)
-      // Base leg anchor angles & lengths relative to body
+      // 8 Articulated 3-Segment Legs (Femur -> Tibia -> Tarsus)
       const legConfigs = [
-        { ax: s * 0.16, ay: s * 0.10, baseAng: 0.45,  len1: 0.34, len2: 0.38 }, // Front
-        { ax: s * 0.10, ay: s * 0.12, baseAng: 1.05,  len1: 0.38, len2: 0.42 }, // Mid-front
-        { ax: s * 0.03, ay: s * 0.12, baseAng: 1.75,  len1: 0.38, len2: 0.44 }, // Mid-back
-        { ax: -s * 0.04, ay: s * 0.10, baseAng: 2.38, len1: 0.42, len2: 0.48 }  // Rear
+        { ax: s * 0.15, ay: s * 0.09, a1: 0.42,  a2: 0.78,  a3: 0.55,  l1: 0.24, l2: 0.26, l3: 0.22 },
+        { ax: s * 0.10, ay: s * 0.11, a1: 0.96,  a2: 1.32,  a3: 1.15,  l1: 0.26, l2: 0.28, l3: 0.23 },
+        { ax: s * 0.04, ay: s * 0.11, a1: 1.62,  a2: 1.98,  a3: 1.88,  l1: 0.25, l2: 0.27, l3: 0.23 },
+        { ax: -s * 0.02, ay: s * 0.09, a1: 2.24, a2: 2.58,  a3: 2.68,  l1: 0.28, l2: 0.31, l3: 0.26 }
       ];
 
       ctx.lineCap = "round";
@@ -433,116 +440,157 @@
       for (let side = -1; side <= 1; side += 2) {
         for (let i = 0; i < 4; i++) {
           const cfg = legConfigs[i];
-          // Alternating tetrapod gait: adjacent & opposite legs are 180° out of phase
           const phaseOffset = ((i + (side === 1 ? 0 : 1)) % 2) * Math.PI;
-          const swing = Math.sin(gaitPhase + phaseOffset) * 0.26;
-          const lift = Math.max(0, Math.cos(gaitPhase + phaseOffset)) * 0.08 * s;
+          const swingAmp = isMoving ? 0.20 : 0.02;
+          const swing = Math.sin(gaitPhase + phaseOffset) * swingAmp;
+          const lift = isMoving ? Math.max(0, Math.cos(gaitPhase + phaseOffset)) * 0.06 * s : 0;
 
           const startX = cfg.ax;
           const startY = side * cfg.ay;
 
-          const theta1 = side * (cfg.baseAng + swing);
-          const kneeX = startX + Math.cos(theta1) * (cfg.len1 * s);
-          const kneeY = startY + Math.sin(theta1) * (cfg.len1 * s) - lift * 0.5;
+          const t1 = side * (cfg.a1 + swing);
+          const j1x = startX + Math.cos(t1) * (cfg.l1 * s);
+          const j1y = startY + Math.sin(t1) * (cfg.l1 * s) - lift * 0.6;
 
-          const theta2 = side * (cfg.baseAng + swing * 0.7 + 0.35);
-          const tipX = kneeX + Math.cos(theta2) * (cfg.len2 * s);
-          const tipY = kneeY + Math.sin(theta2) * (cfg.len2 * s) - lift;
+          const t2 = side * (cfg.a2 + swing * 0.75);
+          const j2x = j1x + Math.cos(t2) * (cfg.l2 * s);
+          const j2y = j1y + Math.sin(t2) * (cfg.l2 * s) - lift * 0.4;
 
-          // Leg shadow
-          ctx.strokeStyle = "rgba(0, 0, 0, 0.24)";
-          ctx.lineWidth = Math.max(1.2, s * 0.055);
+          const t3 = side * (cfg.a3 + swing * 0.4);
+          const tipX = j2x + Math.cos(t3) * (cfg.l3 * s);
+          const tipY = j2y + Math.sin(t3) * (cfg.l3 * s) - lift * 0.15;
+
+          // Contact shadow under leg on skin
+          ctx.strokeStyle = "rgba(0, 0, 0, 0.22)";
+          ctx.lineWidth = Math.max(1.0, s * 0.038);
           ctx.beginPath();
-          ctx.moveTo(startX, startY + s * 0.06);
-          ctx.lineTo(kneeX + s * 0.04, kneeY + s * 0.08);
-          ctx.lineTo(tipX + s * 0.05, tipY + s * 0.09);
+          ctx.moveTo(startX, startY + s * 0.05);
+          ctx.lineTo(j1x + s * 0.03, j1y + s * 0.07);
+          ctx.lineTo(j2x + s * 0.03, j2y + s * 0.06);
+          ctx.lineTo(tipX + s * 0.01, tipY + s * 0.02);
           ctx.stroke();
 
-          // Femur / upper leg
-          ctx.strokeStyle = "#1a1718";
-          ctx.lineWidth = Math.max(1.4, s * 0.062);
+          // Femur (thickest, dark chitin)
+          ctx.strokeStyle = "#161213";
+          ctx.lineWidth = Math.max(1.3, s * 0.055);
           ctx.beginPath();
           ctx.moveTo(startX, startY);
-          ctx.lineTo(kneeX, kneeY);
+          ctx.lineTo(j1x, j1y);
           ctx.stroke();
 
-          // Tibia / tapered lower leg
-          ctx.strokeStyle = "#262123";
-          ctx.lineWidth = Math.max(1.0, s * 0.04);
+          // Patella + Tibia (medium, subtle warm-brown chitin)
+          ctx.strokeStyle = "#261f21";
+          ctx.lineWidth = Math.max(1.0, s * 0.038);
           ctx.beginPath();
-          ctx.moveTo(kneeX, kneeY);
+          ctx.moveTo(j1x, j1y);
+          ctx.lineTo(j2x, j2y);
+          ctx.stroke();
+
+          // Metatarsus + Tarsus (fine tapered claw tip)
+          ctx.strokeStyle = "#30282a";
+          ctx.lineWidth = Math.max(0.7, s * 0.022);
+          ctx.beginPath();
+          ctx.moveTo(j2x, j2y);
           ctx.lineTo(tipX, tipY);
           ctx.stroke();
         }
       }
 
-      // Pedipalps (small front feelers)
-      ctx.strokeStyle = "#201c1d";
-      ctx.lineWidth = Math.max(1, s * 0.042);
+      // Chelicerae (fang bases) & Pedipalps
+      ctx.strokeStyle = "#1f191b";
+      ctx.lineWidth = Math.max(0.9, s * 0.035);
       for (let side = -1; side <= 1; side += 2) {
         ctx.beginPath();
-        ctx.moveTo(s * 0.24, side * s * 0.05);
-        ctx.quadraticCurveTo(s * 0.35, side * s * 0.11, s * 0.38, side * s * 0.04);
+        ctx.moveTo(s * 0.23, side * s * 0.045);
+        ctx.quadraticCurveTo(s * 0.32, side * s * 0.095, s * 0.34, side * s * 0.03);
         ctx.stroke();
       }
 
-      // Abdomen (rear body segment)
+      // Fine sensory hairs (setae) around abdomen
+      ctx.strokeStyle = "rgba(35, 28, 30, 0.7)";
+      ctx.lineWidth = Math.max(0.6, s * 0.014);
+      for (let h = 0; h < 14; h++) {
+        const ha = (h / 14) * Math.PI * 2;
+        const hx = -s * 0.22 + Math.cos(ha) * s * 0.24;
+        const hy = Math.sin(ha) * s * 0.18;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(hx + Math.cos(ha) * s * 0.045, hy + Math.sin(ha) * s * 0.045);
+        ctx.stroke();
+      }
+
+      // Abdomen (teardrop rear segment with realistic chitin shading)
       const abdGrad = ctx.createRadialGradient(
-        -s * 0.25, -s * 0.05, s * 0.03,
-        -s * 0.22, 0, s * 0.28
+        -s * 0.20, -s * 0.05, s * 0.02,
+        -s * 0.22, 0, s * 0.27
       );
-      abdGrad.addColorStop(0, "#4a4042");
-      abdGrad.addColorStop(0.55, "#1f1a1b");
-      abdGrad.addColorStop(1, "#0b090a");
+      abdGrad.addColorStop(0, "#4e4345");
+      abdGrad.addColorStop(0.45, "#231d1f");
+      abdGrad.addColorStop(0.85, "#110d0e");
+      abdGrad.addColorStop(1, "#070506");
 
       ctx.fillStyle = abdGrad;
       ctx.beginPath();
-      ctx.ellipse(-s * 0.22, 0, s * 0.26, s * 0.20, 0, 0, Math.PI * 2);
+      ctx.ellipse(-s * 0.22, 0, s * 0.25, s * 0.18, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle dorsal marking on abdomen
-      ctx.fillStyle = "rgba(180, 45, 35, 0.55)";
+      // Subtle natural dorsal chevron markings
+      ctx.strokeStyle = "rgba(130, 95, 72, 0.42)";
+      ctx.lineWidth = Math.max(0.8, s * 0.024);
+      for (let c = 0; c < 3; c++) {
+        const cx = -s * (0.14 + c * 0.085);
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 0.02, -s * 0.055);
+        ctx.lineTo(cx - s * 0.025, 0);
+        ctx.lineTo(cx + s * 0.02, s * 0.055);
+        ctx.stroke();
+      }
+
+      // Glossy specular sheen on abdomen
+      ctx.fillStyle = "rgba(255, 255, 255, 0.09)";
       ctx.beginPath();
-      ctx.ellipse(-s * 0.23, 0, s * 0.08, s * 0.045, 0, 0, Math.PI * 2);
+      ctx.ellipse(-s * 0.18, -s * 0.055, s * 0.11, s * 0.045, -0.15, 0, Math.PI * 2);
       ctx.fill();
 
       // Cephalothorax (front body segment)
       const headGrad = ctx.createRadialGradient(
-        s * 0.11, -s * 0.03, s * 0.02,
-        s * 0.10, 0, s * 0.17
+        s * 0.11, -s * 0.03, s * 0.015,
+        s * 0.09, 0, s * 0.16
       );
-      headGrad.addColorStop(0, "#3d3537");
-      headGrad.addColorStop(0.7, "#181415");
-      headGrad.addColorStop(1, "#090708");
+      headGrad.addColorStop(0, "#43383a");
+      headGrad.addColorStop(0.6, "#1b1617");
+      headGrad.addColorStop(1, "#080607");
 
       ctx.fillStyle = headGrad;
       ctx.beginPath();
-      ctx.ellipse(s * 0.09, 0, s * 0.17, s * 0.13, 0, 0, Math.PI * 2);
+      ctx.ellipse(s * 0.09, 0, s * 0.16, s * 0.12, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Glossy spider eyes
+      // 8 Glossy spider eyes (2 large median + 6 secondary)
       const eyePositions = [
-        { ex: s * 0.23, ey: -s * 0.04, r: s * 0.024 },
-        { ex: s * 0.23, ey:  s * 0.04, r: s * 0.024 },
-        { ex: s * 0.20, ey: -s * 0.075, r: s * 0.015 },
-        { ex: s * 0.20, ey:  s * 0.075, r: s * 0.015 }
+        { ex: s * 0.225, ey: -s * 0.032, r: s * 0.022 },
+        { ex: s * 0.225, ey:  s * 0.032, r: s * 0.022 },
+        { ex: s * 0.205, ey: -s * 0.068, r: s * 0.014 },
+        { ex: s * 0.205, ey:  s * 0.068, r: s * 0.014 },
+        { ex: s * 0.175, ey: -s * 0.052, r: s * 0.010 },
+        { ex: s * 0.175, ey:  s * 0.052, r: s * 0.010 }
       ];
       for (const eye of eyePositions) {
-        ctx.fillStyle = "#050505";
+        ctx.fillStyle = "#040404";
         ctx.beginPath();
         ctx.arc(eye.ex, eye.ey, eye.r, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
         ctx.beginPath();
-        ctx.arc(eye.ex + eye.r * 0.28, eye.ey - eye.r * 0.28, eye.r * 0.35, 0, Math.PI * 2);
+        ctx.arc(eye.ex + eye.r * 0.28, eye.ey - eye.r * 0.28, eye.r * 0.34, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.restore();
     }
 
-    function drawSpider(ctx, spider, x, y, sizePx) {
+    function drawSpider(ctx, spider, x, y, sizePx, isMoving) {
       if (customSpriteReady && customSprite) {
         ctx.save();
         ctx.translate(x, y);
@@ -553,7 +601,7 @@
         ctx.drawImage(customSprite, -sizePx * 0.5, -sizePx * 0.5, sizePx, sizePx);
         ctx.restore();
       } else {
-        drawProceduralSpider(ctx, x, y, spider.angle, sizePx, spider.gaitPhase);
+        drawProceduralSpider(ctx, x, y, spider.angle, sizePx, spider.gaitPhase, isMoving);
       }
     }
 
@@ -739,13 +787,13 @@
           wasBlinking = isBlinking;
           if (dartBurstTimer > 0) dartBurstTimer = Math.max(0, dartBurstTimer - dt);
 
-          const speedBoost = isMouthOpen ? 2.6 : dartBurstTimer > 0 ? 2.4 : 1.0;
+          const speedBoost = isMouthOpen ? 1.9 : dartBurstTimer > 0 ? 1.8 : 1.0;
 
           // 4. Compute face scale from cheek-to-cheek distance (landmarks 234 & 454)
           const leftCheek = landmarkToCanvas(landmarks[234].x, landmarks[234].y, metrics, mirrored);
           const rightCheek = landmarkToCanvas(landmarks[454].x, landmarks[454].y, metrics, mirrored);
           const faceWidthPx = Math.hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y);
-          const baseSpiderSize = Math.max(24, faceWidthPx * 0.24);
+          const baseSpiderSize = Math.max(16, faceWidthPx * 0.13);
 
           // Update status text
           if (!isRecording) {
@@ -763,11 +811,18 @@
 
           // 5. Update & draw each spider
           for (const spider of spiders) {
-            spider.progress += spider.speed * speedBoost * dt;
-            if (spider.progress >= 1) {
-              pickNextWaypoint(spider, isMouthOpen);
+            const startled = isMouthOpen || dartBurstTimer > 0;
+            if (spider.pauseTimer > 0 && !startled) {
+              spider.pauseTimer = Math.max(0, spider.pauseTimer - dt);
+            } else {
+              spider.pauseTimer = 0;
+              spider.progress += spider.speed * speedBoost * dt;
+              if (spider.progress >= 1) {
+                pickNextWaypoint(spider, isMouthOpen);
+              }
             }
 
+            const isMoving = spider.pauseTimer === 0;
             const a = landmarks[spider.fromIdx];
             const b = landmarks[spider.toIdx];
 
@@ -779,13 +834,15 @@
             let normY = a.y + (b.y - a.y) * smoothT;
 
             // Subtle organic side-to-side crawl wobble perpendicular to path
-            const dxN = b.x - a.x;
-            const dyN = b.y - a.y;
-            const lenN = Math.hypot(dxN, dyN) || 1;
-            spider.wobblePhase += dt * 7 * speedBoost;
-            const wobble = Math.sin(spider.wobblePhase) * spider.wobbleAmp;
-            normX += (-dyN / lenN) * wobble;
-            normY += (dxN / lenN) * wobble;
+            if (isMoving) {
+              const dxN = b.x - a.x;
+              const dyN = b.y - a.y;
+              const lenN = Math.hypot(dxN, dyN) || 1;
+              spider.wobblePhase += dt * 4.5 * speedBoost;
+              const wobble = Math.sin(spider.wobblePhase) * spider.wobbleAmp;
+              normX += (-dyN / lenN) * wobble;
+              normY += (dxN / lenN) * wobble;
+            }
 
             const pos = landmarkToCanvas(normX, normY, metrics, mirrored);
 
@@ -794,21 +851,25 @@
               const vx = pos.x - spider.prevX;
               const vy = pos.y - spider.prevY;
               const dist = Math.hypot(vx, vy);
-              if (dist > 0.35) {
+              if (isMoving && dist > 0.25) {
                 const targetAngle = Math.atan2(vy, vx);
                 // Shortest-angle angular smoothing
                 let diff = targetAngle - spider.angle;
                 while (diff > Math.PI) diff -= Math.PI * 2;
                 while (diff < -Math.PI) diff += Math.PI * 2;
-                spider.angle += diff * Math.min(1, dt * 14);
+                spider.angle += diff * Math.min(1, dt * 10);
               }
-              // Advance leg gait proportionally to movement
-              spider.gaitPhase += Math.max(dt * 8, dist * 0.35) * speedBoost;
+              // Advance leg gait proportionally to movement (or subtle idle twitch)
+              if (isMoving) {
+                spider.gaitPhase += Math.max(dt * 6, dist * 0.45) * speedBoost;
+              } else {
+                spider.gaitPhase += dt * 1.8;
+              }
             }
             spider.prevX = pos.x;
             spider.prevY = pos.y;
 
-            drawSpider(ctx, spider, pos.x, pos.y, baseSpiderSize * spider.sizeScale);
+            drawSpider(ctx, spider, pos.x, pos.y, baseSpiderSize * spider.sizeScale, isMoving);
           }
         } else if (!isRecording) {
           statusText.textContent = "Point camera at your face";
