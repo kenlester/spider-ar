@@ -254,14 +254,14 @@
   <video id="webcam" autoplay playsinline muted></video>
   <canvas id="arCanvas"></canvas>
 
-  <div id="statusBar">
+  <div id="statusBar" class="ui-hidden">
     <span id="recDot" class="rec-dot"></span>
     <span id="statusText">Point camera at your face</span>
   </div>
 
-  <button id="toggleUiBtn" type="button" aria-label="Hide Controls" title="Hide/Show UI">👁️</button>
+  <button id="toggleUiBtn" class="ui-hidden" type="button" aria-label="Show Controls" title="Hide/Show UI">👁️</button>
 
-  <div id="controls">
+  <div id="controls" class="ui-hidden">
     <button id="flipBtn" class="btn" type="button" aria-label="Flip Camera">
       <span class="icon">🔄</span>
       <span>Flip</span>
@@ -1114,7 +1114,7 @@
 
     retryBtn.addEventListener("click", boot);
 
-    let uiHidden = false;
+    let uiHidden = true;
     function setUiHidden(hidden) {
       uiHidden = hidden;
       statusBar.classList.toggle("ui-hidden", uiHidden);
