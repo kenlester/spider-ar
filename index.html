@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Spider on Face AR</title>
+  <style>
+    :root {
+      --glass-bg: rgba(18, 18, 22, 0.58);
+      --glass-border: rgba(255, 255, 255, 0.18);
+      --accent: #ff3b30;
+      --text: #ffffff;
+      --text-muted: rgba(255, 255, 255, 0.72);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Hidden video element kept active in DOM for iOS Safari decoding */
+    #webcam {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Fullscreen AR output canvas */
+    #arCanvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+    }
+
+    /* Top status pill */
+    #statusBar {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      z-index: 10;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.25s ease;
+    }
+
+    .rec-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: none;
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    .rec-dot.active {
+      display: inline-block;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    /* Bottom thumb-friendly controls */
+    #controls {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 14px 14px max(18px, env(safe-area-inset-bottom));
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 100%);
+      z-index: 10;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text);
+      border-radius: 16px;
+      padding: 12px 6px;
+      min-height: 58px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.94);
+    }
+
+    .btn .icon {
+      font-size: 20px;
+      line-height: 1;
+    }
+
+    .btn.recording {
+      background: rgba(255, 59, 48, 0.85);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    /* Loading & Error Overlay */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 8, 12, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      text-align: center;
+      z-index: 30;
+      transition: opacity 0.35s ease;
+    }
+
+    #overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border: 3.5px solid rgba(255, 255, 255, 0.18);
+      border-top-color: #ffffff;
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+      margin-bottom: 18px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #overlayTitle {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 0 8px;
+    }
+
+    #overlayMsg {
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text-muted);
+      max-width: 320px;
+      margin: 0;
+    }
+
+    #retryBtn {
+      margin-top: 18px;
+      padding: 12px 22px;
+      border-radius: 999px;
+      border: none;
+      background: #fff;
+      color: #000;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="arCanvas"></canvas>
+
+  <div id="statusBar">
+    <span id="recDot" class="rec-dot"></span>
+    <span id="statusText">Point camera at your face</span>
+  </div>
+
+  <div id="controls">
+    <button id="flipBtn" class="btn" type="button" aria-label="Flip Camera">
+      <span class="icon">🔄</span>
+      <span>Flip</span>
+    </button>
+    <button id="spawnBtn" class="btn" type="button" aria-label="Spawn Bug">
+      <span class="icon">🕷️</span>
+      <span>Spawn</span>
+    </button>
+    <button id="clearBtn" class="btn" type="button" aria-label="Clear Spiders">
+      <span class="icon">🧹</span>
+      <span>Clear</span>
+    </button>
+    <button id="recordBtn" class="btn" type="button" aria-label="Record Video">
+      <span class="icon" id="recordIcon">⏺️</span>
+      <span id="recordLabel">Record</span>
+    </button>
+  </div>
+
+  <div id="overlay">
+    <div id="spinner" class="spinner"></div>
+    <h1 id="overlayTitle">Loading Spider AR</h1>
+    <p id="overlayMsg">Initializing MediaPipe Face Mesh &amp; camera…</p>
+    <button id="retryBtn" type="button">Try Again</button>
+  </div>
+
+  <script type="module">
+    import {
+      FaceLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/vision_bundle.mjs";
+
+    // =========================================================================
+    // CONFIGURATION
+    // =========================================================================
+    const CONFIG = {
+      // Optional: paste a transparent PNG sprite URL (e.g. "./spider.png")
+      // Leave null to use the built-in procedural 8-legged spider renderer.
+      CUSTOM_SPIDER_SPRITE_URL: null,
+
+      WASM_CDN: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm",
+      MODEL_URL:
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+
+      INITIAL_SPIDERS: 1,
+      MAX_SPIDERS: 12,
+      BASE_CRAWL_SPEED: 0.42, // path segments per second
+      JAW_OPEN_THRESHOLD: 0.42,
+      BLINK_THRESHOLD: 0.55
+    };
+
+    // =========================================================================
+    // FACIAL LANDMARK GRAPH (MediaPipe 478-point Face Mesh)
+    // =========================================================================
+    // Connected anatomical waypoints so spiders crawl naturally across skin
+    const FACE_GRAPH = {
+      10:  [151, 67, 297],        // Upper forehead
+      67:  [10, 151, 234],        // Forehead left
+      297: [10, 151, 454],        // Forehead right
+      151: [10, 67, 297, 168],    // Mid forehead
+      168: [151, 6, 50, 280],     // Glabella (between brows)
+      6:   [168, 1, 50, 280],     // Nose bridge
+      1:   [6, 50, 280, 13],      // Nose tip
+      234: [67, 50, 152],         // Left outer cheek
+      50:  [168, 6, 1, 234, 78],  // Left inner cheek
+      454: [297, 280, 152],       // Right outer cheek
+      280: [168, 6, 1, 454, 308], // Right inner cheek
+      78:  [50, 13, 14, 152],     // Left mouth corner
+      308: [280, 13, 14, 152],    // Right mouth corner
+      13:  [1, 78, 308, 14],      // Upper lip
+      14:  [13, 78, 308, 152],    // Lower lip
+      152: [234, 454, 78, 308, 14]// Chin
+    };
+    const WAYPOINT_IDS = Object.keys(FACE_GRAPH).map(Number);
+    const MOUTH_WAYPOINTS = [13, 14, 78, 308];
+
+    // =========================================================================
+    // DOM & STATE
+    // =========================================================================
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("arCanvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+
+    const overlay = document.getElementById("overlay");
+    const spinner = document.getElementById("spinner");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayMsg = document.getElementById("overlayMsg");
+    const retryBtn = document.getElementById("retryBtn");
+
+    const statusText = document.getElementById("statusText");
+    const recDot = document.getElementById("recDot");
+
+    const flipBtn = document.getElementById("flipBtn");
+    const spawnBtn = document.getElementById("spawnBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const recordBtn = document.getElementById("recordBtn");
+    const recordIcon = document.getElementById("recordIcon");
+    const recordLabel = document.getElementById("recordLabel");
+
+    let faceLandmarker = null;
+    let currentStream = null;
+    let facingMode = "user"; // "user" = front selfie, "environment" = rear
+    let lastVideoTime = -1;
+    let lastFrameTime = performance.now();
+
+    let spiders = [];
+    let dartBurstTimer = 0;
+    let wasBlinking = false;
+
+    // Optional sprite image
+    let customSprite = null;
+    let customSpriteReady = false;
+    if (CONFIG.CUSTOM_SPIDER_SPRITE_URL) {
+      customSprite = new Image();
+      customSprite.crossOrigin = "anonymous";
+      customSprite.onload = () => { customSpriteReady = true; };
+      customSprite.onerror = () => {
+        console.warn("Custom spider sprite failed to load; using procedural renderer.");
+        customSpriteReady = false;
+      };
+      customSprite.src = CONFIG.CUSTOM_SPIDER_SPRITE_URL;
+    }
+
+    // Recording state
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let recordStartTime = 0;
+
+    // =========================================================================
+    // SPIDER ENTITY & PHYSICS
+    // =========================================================================
+    function createSpider(startNode = null) {
+      const fromIdx =
+        startNode ?? WAYPOINT_IDS[Math.floor(Math.random() * WAYPOINT_IDS.length)];
+      const neighbors = FACE_GRAPH[fromIdx];
+      const toIdx = neighbors[Math.floor(Math.random() * neighbors.length)];
+
+      return {
+        fromIdx,
+        toIdx,
+        progress: Math.random() * 0.4,
+        speed: CONFIG.BASE_CRAWL_SPEED * (0.85 + Math.random() * 0.35),
+        sizeScale: 0.8 + Math.random() * 0.45,
+        wobblePhase: Math.random() * Math.PI * 2,
+        wobbleAmp: 0.008 + Math.random() * 0.01,
+        gaitPhase: Math.random() * Math.PI * 2,
+        angle: -Math.PI / 2,
+        prevX: null,
+        prevY: null
+      };
+    }
+
+    function pickNextWaypoint(spider, mouthOpen) {
+      spider.fromIdx = spider.toIdx;
+      const neighbors = FACE_GRAPH[spider.fromIdx] || WAYPOINT_IDS;
+
+      if (mouthOpen) {
+        // Bias movement toward the open mouth landmarks (13/14)
+        let best = neighbors[0];
+        let bestScore = Infinity;
+        for (const n of neighbors) {
+          const isMouth = MOUTH_WAYPOINTS.includes(n) ? 0 : 1;
+          const jitter = Math.random() * 0.6;
+          if (isMouth + jitter < bestScore) {
+            bestScore = isMouth + jitter;
+            best = n;
+          }
+        }
+        spider.toIdx = best;
+      } else {
+        spider.toIdx = neighbors[Math.floor(Math.random() * neighbors.length)];
+      }
+      spider.progress = 0;
+    }
+
+    // =========================================================================
+    // PROCEDURAL 8-LEGGED SPIDER RENDERER
+    // =========================================================================
+    function drawProceduralSpider(ctx, x, y, angle, sizePx, gaitPhase) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+
+      const s = sizePx;
+
+      // Soft drop shadow beneath the spider on the skin
+      ctx.save();
+      ctx.translate(s * 0.06, s * 0.12);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.12, 0, s * 0.42, s * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 8 Articulated Legs (4 per side)
+      // Base leg anchor angles & lengths relative to body
+      const legConfigs = [
+        { ax: s * 0.16, ay: s * 0.10, baseAng: 0.45,  len1: 0.34, len2: 0.38 }, // Front
+        { ax: s * 0.10, ay: s * 0.12, baseAng: 1.05,  len1: 0.38, len2: 0.42 }, // Mid-front
+        { ax: s * 0.03, ay: s * 0.12, baseAng: 1.75,  len1: 0.38, len2: 0.44 }, // Mid-back
+        { ax: -s * 0.04, ay: s * 0.10, baseAng: 2.38, len1: 0.42, len2: 0.48 }  // Rear
+      ];
+
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      for (let side = -1; side <= 1; side += 2) {
+        for (let i = 0; i < 4; i++) {
+          const cfg = legConfigs[i];
+          // Alternating tetrapod gait: adjacent & opposite legs are 180° out of phase
+          const phaseOffset = ((i + (side === 1 ? 0 : 1)) % 2) * Math.PI;
+          const swing = Math.sin(gaitPhase + phaseOffset) * 0.26;
+          const lift = Math.max(0, Math.cos(gaitPhase + phaseOffset)) * 0.08 * s;
+
+          const startX = cfg.ax;
+          const startY = side * cfg.ay;
+
+          const theta1 = side * (cfg.baseAng + swing);
+          const kneeX = startX + Math.cos(theta1) * (cfg.len1 * s);
+          const kneeY = startY + Math.sin(theta1) * (cfg.len1 * s) - lift * 0.5;
+
+          const theta2 = side * (cfg.baseAng + swing * 0.7 + 0.35);
+          const tipX = kneeX + Math.cos(theta2) * (cfg.len2 * s);
+          const tipY = kneeY + Math.sin(theta2) * (cfg.len2 * s) - lift;
+
+          // Leg shadow
+          ctx.strokeStyle = "rgba(0, 0, 0, 0.24)";
+          ctx.lineWidth = Math.max(1.2, s * 0.055);
+          ctx.beginPath();
+          ctx.moveTo(startX, startY + s * 0.06);
+          ctx.lineTo(kneeX + s * 0.04, kneeY + s * 0.08);
+          ctx.lineTo(tipX + s * 0.05, tipY + s * 0.09);
+          ctx.stroke();
+
+          // Femur / upper leg
+          ctx.strokeStyle = "#1a1718";
+          ctx.lineWidth = Math.max(1.4, s * 0.062);
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(kneeX, kneeY);
+          ctx.stroke();
+
+          // Tibia / tapered lower leg
+          ctx.strokeStyle = "#262123";
+          ctx.lineWidth = Math.max(1.0, s * 0.04);
+          ctx.beginPath();
+          ctx.moveTo(kneeX, kneeY);
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+        }
+      }
+
+      // Pedipalps (small front feelers)
+      ctx.strokeStyle = "#201c1d";
+      ctx.lineWidth = Math.max(1, s * 0.042);
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.beginPath();
+        ctx.moveTo(s * 0.24, side * s * 0.05);
+        ctx.quadraticCurveTo(s * 0.35, side * s * 0.11, s * 0.38, side * s * 0.04);
+        ctx.stroke();
+      }
+
+      // Abdomen (rear body segment)
+      const abdGrad = ctx.createRadialGradient(
+        -s * 0.25, -s * 0.05, s * 0.03,
+        -s * 0.22, 0, s * 0.28
+      );
+      abdGrad.addColorStop(0, "#4a4042");
+      abdGrad.addColorStop(0.55, "#1f1a1b");
+      abdGrad.addColorStop(1, "#0b090a");
+
+      ctx.fillStyle = abdGrad;
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.22, 0, s * 0.26, s * 0.20, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle dorsal marking on abdomen
+      ctx.fillStyle = "rgba(180, 45, 35, 0.55)";
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.23, 0, s * 0.08, s * 0.045, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cephalothorax (front body segment)
+      const headGrad = ctx.createRadialGradient(
+        s * 0.11, -s * 0.03, s * 0.02,
+        s * 0.10, 0, s * 0.17
+      );
+      headGrad.addColorStop(0, "#3d3537");
+      headGrad.addColorStop(0.7, "#181415");
+      headGrad.addColorStop(1, "#090708");
+
+      ctx.fillStyle = headGrad;
+      ctx.beginPath();
+      ctx.ellipse(s * 0.09, 0, s * 0.17, s * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glossy spider eyes
+      const eyePositions = [
+        { ex: s * 0.23, ey: -s * 0.04, r: s * 0.024 },
+        { ex: s * 0.23, ey:  s * 0.04, r: s * 0.024 },
+        { ex: s * 0.20, ey: -s * 0.075, r: s * 0.015 },
+        { ex: s * 0.20, ey:  s * 0.075, r: s * 0.015 }
+      ];
+      for (const eye of eyePositions) {
+        ctx.fillStyle = "#050505";
+        ctx.beginPath();
+        ctx.arc(eye.ex, eye.ey, eye.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.beginPath();
+        ctx.arc(eye.ex + eye.r * 0.28, eye.ey - eye.r * 0.28, eye.r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawSpider(ctx, spider, x, y, sizePx) {
+      if (customSpriteReady && customSprite) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(spider.angle + Math.PI / 2);
+        ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
+        ctx.shadowBlur = sizePx * 0.18;
+        ctx.shadowOffsetY = sizePx * 0.08;
+        ctx.drawImage(customSprite, -sizePx * 0.5, -sizePx * 0.5, sizePx, sizePx);
+        ctx.restore();
+      } else {
+        drawProceduralSpider(ctx, x, y, spider.angle, sizePx, spider.gaitPhase);
+      }
+    }
+
+    // =========================================================================
+    // CANVAS SIZING & VIDEO COVER MAPPING
+    // =========================================================================
+    function syncCanvasSize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(window.innerWidth * dpr);
+      const h = Math.floor(window.innerHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    }
+
+    function getCoverMetrics(vw, vh, cw, ch) {
+      const videoAspect = vw / vh;
+      const canvasAspect = cw / ch;
+      let drawW, drawH, offsetX, offsetY;
+
+      if (canvasAspect > videoAspect) {
+        drawW = cw;
+        drawH = cw / videoAspect;
+        offsetX = 0;
+        offsetY = (ch - drawH) * 0.5;
+      } else {
+        drawH = ch;
+        drawW = ch * videoAspect;
+        offsetX = (cw - drawW) * 0.5;
+        offsetY = 0;
+      }
+      return { drawW, drawH, offsetX, offsetY };
+    }
+
+    function landmarkToCanvas(normX, normY, metrics, mirrored) {
+      const mx = mirrored ? 1 - normX : normX;
+      return {
+        x: metrics.offsetX + mx * metrics.drawW,
+        y: metrics.offsetY + normY * metrics.drawH
+      };
+    }
+
+    // =========================================================================
+    // CAMERA & MEDIAPIPE INITIALIZATION
+    // =========================================================================
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error(
+          "Camera API unavailable. Ensure you are using HTTPS (or localhost) on a supported mobile browser."
+        );
+      }
+
+      if (currentStream) {
+        currentStream.getTracks().forEach((t) => t.stop());
+      }
+
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      };
+
+      currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = currentStream;
+
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          video.play().then(resolve).catch(resolve);
+        };
+      });
+      lastVideoTime = -1;
+    }
+
+    async function initFaceLandmarker() {
+      const vision = await FilesetResolver.forVisionTasks(CONFIG.WASM_CDN);
+      const options = {
+        baseOptions: {
+          modelAssetPath: CONFIG.MODEL_URL,
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        outputFaceBlendshapes: true,
+        numFaces: 1
+      };
+
+      try {
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, options);
+      } catch (gpuErr) {
+        console.warn("GPU delegate failed, falling back to CPU:", gpuErr);
+        options.baseOptions.delegate = "CPU";
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, options);
+      }
+    }
+
+    async function boot() {
+      retryBtn.style.display = "none";
+      spinner.style.display = "block";
+      overlay.classList.remove("hidden");
+      overlayTitle.textContent = "Loading Spider AR";
+      overlayMsg.textContent = "Initializing MediaPipe Face Mesh & camera…";
+
+      try {
+        await Promise.all([initFaceLandmarker(), startCamera()]);
+        if (spiders.length === 0) {
+          for (let i = 0; i < CONFIG.INITIAL_SPIDERS; i++) {
+            spiders.push(createSpider());
+          }
+        }
+        overlay.classList.add("hidden");
+        requestAnimationFrame(renderLoop);
+      } catch (err) {
+        console.error(err);
+        spinner.style.display = "none";
+        overlayTitle.textContent = "Camera or AI Unavailable";
+        overlayMsg.textContent = err.message || "Please allow camera access over HTTPS.";
+        retryBtn.style.display = "inline-block";
+      }
+    }
+
+    // =========================================================================
+    // MAIN AR RENDER LOOP
+    // =========================================================================
+    function renderLoop(now) {
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+      lastFrameTime = now;
+
+      syncCanvasSize();
+
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        const cw = canvas.width;
+        const ch = canvas.height;
+        const metrics = getCoverMetrics(video.videoWidth, video.videoHeight, cw, ch);
+        const mirrored = facingMode === "user";
+
+        // 1. Draw camera feed (mirrored horizontally for selfie mode)
+        ctx.save();
+        if (mirrored) {
+          ctx.translate(cw, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(video, metrics.offsetX, metrics.offsetY, metrics.drawW, metrics.drawH);
+        ctx.restore();
+
+        // 2. Run MediaPipe Face Landmarker on new video frames
+        let results = null;
+        if (faceLandmarker && video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          results = faceLandmarker.detectForVideo(video, now);
+        }
+
+        // Keep last valid face result for smooth 60fps rendering between video frames
+        if (results && results.faceLandmarks && results.faceLandmarks.length > 0) {
+          window.__lastFaceResult = results;
+        } else if (results) {
+          window.__lastFaceResult = null;
+        }
+
+        const activeResult = window.__lastFaceResult;
+
+        if (activeResult && activeResult.faceLandmarks.length > 0) {
+          const landmarks = activeResult.faceLandmarks[0];
+          const blendshapes = activeResult.faceBlendshapes?.[0]?.categories || [];
+
+          // 3. Expression Triggers: jawOpen & eyeBlink
+          let jawOpen = 0;
+          let eyeBlink = 0;
+          for (const b of blendshapes) {
+            if (b.categoryName === "jawOpen") jawOpen = b.score;
+            else if (b.categoryName === "eyeBlinkLeft" || b.categoryName === "eyeBlinkRight") {
+              eyeBlink = Math.max(eyeBlink, b.score);
+            }
+          }
+
+          const isMouthOpen = jawOpen > CONFIG.JAW_OPEN_THRESHOLD;
+          const isBlinking = eyeBlink > CONFIG.BLINK_THRESHOLD;
+          if (isBlinking && !wasBlinking) {
+            dartBurstTimer = 0.65;
+          }
+          wasBlinking = isBlinking;
+          if (dartBurstTimer > 0) dartBurstTimer = Math.max(0, dartBurstTimer - dt);
+
+          const speedBoost = isMouthOpen ? 2.6 : dartBurstTimer > 0 ? 2.4 : 1.0;
+
+          // 4. Compute face scale from cheek-to-cheek distance (landmarks 234 & 454)
+          const leftCheek = landmarkToCanvas(landmarks[234].x, landmarks[234].y, metrics, mirrored);
+          const rightCheek = landmarkToCanvas(landmarks[454].x, landmarks[454].y, metrics, mirrored);
+          const faceWidthPx = Math.hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y);
+          const baseSpiderSize = Math.max(24, faceWidthPx * 0.24);
+
+          // Update status text
+          if (!isRecording) {
+            if (isMouthOpen) {
+              statusText.textContent = "😮 Mouth open — spiders scurrying!";
+            } else if (dartBurstTimer > 0) {
+              statusText.textContent = "😉 Blink detected — darting!";
+            } else {
+              statusText.textContent =
+                spiders.length === 0
+                  ? "Tap Spawn to add a spider"
+                  : `${spiders.length} spider${spiders.length > 1 ? "s" : ""} on face`;
+            }
+          }
+
+          // 5. Update & draw each spider
+          for (const spider of spiders) {
+            spider.progress += spider.speed * speedBoost * dt;
+            if (spider.progress >= 1) {
+              pickNextWaypoint(spider, isMouthOpen);
+            }
+
+            const a = landmarks[spider.fromIdx];
+            const b = landmarks[spider.toIdx];
+
+            // Smooth ease-in-out interpolation along face contour
+            const t = spider.progress;
+            const smoothT = t * t * (3 - 2 * t);
+
+            let normX = a.x + (b.x - a.x) * smoothT;
+            let normY = a.y + (b.y - a.y) * smoothT;
+
+            // Subtle organic side-to-side crawl wobble perpendicular to path
+            const dxN = b.x - a.x;
+            const dyN = b.y - a.y;
+            const lenN = Math.hypot(dxN, dyN) || 1;
+            spider.wobblePhase += dt * 7 * speedBoost;
+            const wobble = Math.sin(spider.wobblePhase) * spider.wobbleAmp;
+            normX += (-dyN / lenN) * wobble;
+            normY += (dxN / lenN) * wobble;
+
+            const pos = landmarkToCanvas(normX, normY, metrics, mirrored);
+
+            // Orient spider toward direction of travel in canvas space
+            if (spider.prevX !== null) {
+              const vx = pos.x - spider.prevX;
+              const vy = pos.y - spider.prevY;
+              const dist = Math.hypot(vx, vy);
+              if (dist > 0.35) {
+                const targetAngle = Math.atan2(vy, vx);
+                // Shortest-angle angular smoothing
+                let diff = targetAngle - spider.angle;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                spider.angle += diff * Math.min(1, dt * 14);
+              }
+              // Advance leg gait proportionally to movement
+              spider.gaitPhase += Math.max(dt * 8, dist * 0.35) * speedBoost;
+            }
+            spider.prevX = pos.x;
+            spider.prevY = pos.y;
+
+            drawSpider(ctx, spider, pos.x, pos.y, baseSpiderSize * spider.sizeScale);
+          }
+        } else if (!isRecording) {
+          statusText.textContent = "Point camera at your face";
+        }
+
+        // Update recording timer in status bar
+        if (isRecording) {
+          const elapsed = Math.floor((performance.now() - recordStartTime) / 1000);
+          const mins = String(Math.floor(elapsed / 60)).padStart(2, "0");
+          const secs = String(elapsed % 60).padStart(2, "0");
+          statusText.textContent = `REC ${mins}:${secs}`;
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    // =========================================================================
+    // UI CONTROLS & VIDEO RECORDING (MediaRecorder)
+    // =========================================================================
+    flipBtn.addEventListener("click", async () => {
+      flipBtn.disabled = true;
+      facingMode = facingMode === "user" ? "environment" : "user";
+      window.__lastFaceResult = null;
+      for (const s of spiders) {
+        s.prevX = null;
+        s.prevY = null;
+      }
+      try {
+        await startCamera();
+      } catch (err) {
+        console.error("Camera flip error:", err);
+        facingMode = facingMode === "user" ? "environment" : "user";
+      } finally {
+        flipBtn.disabled = false;
+      }
+    });
+
+    spawnBtn.addEventListener("click", () => {
+      if (spiders.length < CONFIG.MAX_SPIDERS) {
+        spiders.push(createSpider());
+      }
+    });
+
+    clearBtn.addEventListener("click", () => {
+      spiders = [];
+    });
+
+    function getSupportedMimeType() {
+      const candidates = [
+        "video/mp4",
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm"
+      ];
+      if (typeof MediaRecorder === "undefined") return "";
+      return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      isRecording = false;
+      recDot.classList.remove("active");
+      recordBtn.classList.remove("recording");
+      recordIcon.textContent = "⏺️";
+      recordLabel.textContent = "Record";
+    }
+
+    recordBtn.addEventListener("click", () => {
+      if (isRecording) {
+        stopRecording();
+        return;
+      }
+
+      if (typeof MediaRecorder === "undefined" || !canvas.captureStream) {
+        alert("Video recording is not supported on this browser.");
+        return;
+      }
+
+      const mimeType = getSupportedMimeType();
+      const stream = canvas.captureStream(30);
+      recordedChunks = [];
+
+      try {
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      } catch (err) {
+        alert("Could not start video recorder: " + err.message);
+        return;
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunks.push(e.data);
+        }
+      };
+
+      mediaRecorder.onstop = () => {
+        const finalType = mediaRecorder.mimeType || mimeType || "video/webm";
+        const ext = finalType.includes("mp4") ? "mp4" : "webm";
+        const blob = new Blob(recordedChunks, { type: finalType });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `spider-face-ar-${Date.now()}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      };
+
+      mediaRecorder.start(250);
+      isRecording = true;
+      recordStartTime = performance.now();
+      recDot.classList.add("active");
+      recordBtn.classList.add("recording");
+      recordIcon.textContent = "⏹️";
+      recordLabel.textContent = "Stop";
+    });
+
+    retryBtn.addEventListener("click", boot);
+
+    // Boot application
+    boot();
+  </script>
+</body>
+</html>
