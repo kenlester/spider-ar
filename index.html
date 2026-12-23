@@ -108,6 +108,42 @@
       gap: 10px;
       background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 100%);
       z-index: 10;
+      transition: opacity 0.25s ease;
+    }
+
+    #statusBar.ui-hidden,
+    #controls.ui-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #toggleUiBtn {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text);
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 15;
+      transition: opacity 0.25s ease, transform 0.12s ease;
+    }
+
+    #toggleUiBtn:active {
+      transform: scale(0.92);
+    }
+
+    #toggleUiBtn.ui-hidden {
+      opacity: 0.28;
     }
 
     .btn {
@@ -223,6 +259,8 @@
     <span id="statusText">Point camera at your face</span>
   </div>
 
+  <button id="toggleUiBtn" type="button" aria-label="Hide Controls" title="Hide/Show UI">👁️</button>
+
   <div id="controls">
     <button id="flipBtn" class="btn" type="button" aria-label="Flip Camera">
       <span class="icon">🔄</span>
@@ -313,6 +351,9 @@
     const retryBtn = document.getElementById("retryBtn");
 
     const statusText = document.getElementById("statusText");
+    const statusBar = document.getElementById("statusBar");
+    const controlsBar = document.getElementById("controls");
+    const toggleUiBtn = document.getElementById("toggleUiBtn");
     const recDot = document.getElementById("recDot");
 
     const flipBtn = document.getElementById("flipBtn");
@@ -1072,6 +1113,20 @@
     });
 
     retryBtn.addEventListener("click", boot);
+
+    let uiHidden = false;
+    function setUiHidden(hidden) {
+      uiHidden = hidden;
+      statusBar.classList.toggle("ui-hidden", uiHidden);
+      controlsBar.classList.toggle("ui-hidden", uiHidden);
+      toggleUiBtn.classList.toggle("ui-hidden", uiHidden);
+      toggleUiBtn.setAttribute("aria-label", uiHidden ? "Show Controls" : "Hide Controls");
+    }
+
+    toggleUiBtn.addEventListener("click", () => setUiHidden(!uiHidden));
+    canvas.addEventListener("click", () => {
+      if (uiHidden) setUiHidden(false);
+    });
 
     // Boot application
     boot();
